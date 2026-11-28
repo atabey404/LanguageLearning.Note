@@ -6,6 +6,10 @@ A personal, steadily growing collection of language-learning notes.
 
 - [Korean / 韩语](./Korean/README.md) — Beginner course, starting with Hangul and pronunciation.
 
+### Cantonese / 香港粤语
+
+- [2026-11-28 · Day 01 · 日常问候](./Cantonese/2026-11-28-Day-01.md)
+
 ## Learning note conventions
 
 - Notes are organized by language and study day.
