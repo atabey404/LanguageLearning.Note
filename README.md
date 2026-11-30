@@ -14,7 +14,7 @@ A personal, steadily growing collection of language-learning notes.
 
 ### Japanese / 日语
 
-- [2026-11-28 · Day 01 · ～わけではない](./Japanese/2026-11-28-Day-01.md)
+- [日语学习进度 · Day 01–03](./Japanese/README.md)
 
 ## Learning note conventions
 
