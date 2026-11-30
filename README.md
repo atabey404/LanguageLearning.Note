@@ -9,6 +9,8 @@ A personal, steadily growing collection of language-learning notes.
 ### Cantonese / 香港粤语
 
 - [2026-11-28 · Day 01 · 日常问候](./Cantonese/2026-11-28-Day-01.md)
+- [2026-11-29 · Day 02 · 人称与自我介绍](./Cantonese/2026-11-29-Day-02.md)
+- [2026-11-30 · Day 03 · 数字与年龄](./Cantonese/2026-11-30-Day-03.md)
 
 ### Japanese / 日语
 
