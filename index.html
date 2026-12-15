@@ -22,6 +22,7 @@ ruby{ruby-position:over}rt{font-size:.58em;font-weight:400;color:#648675;line-he
 @media(max-width:450px){header{padding:10px 12px}header strong{font-size:19px;letter-spacing:-.5px;gap:4px}header svg{width:22px}#devices,#voices,#mobile{padding:8px 6px;font-size:12px}#hits select{max-width:100%}}
 @media(max-width:345px){header svg{display:none}#devices,#voices,#mobile{font-size:11px;padding:7px 5px}}
 #daily{display:flex;gap:6px;align-items:center;margin:0 0 9px;color:#226151;font-size:13px;flex-wrap:wrap}#daily span{margin-right:auto}#daily button{font-size:12px;padding:7px 10px;background:#e5f2eb;color:#145146;border-radius:9px}#daily button:disabled{opacity:.6}#daily button:hover{background:#d1eadd}#prepared{color:inherit;opacity:.84}#daily [hidden],#src[hidden],#prepared[hidden]{display:none}
+.voiceControls{display:flex;align-items:center;gap:9px;margin-top:7px}.voiceControls select{min-width:0;flex:1;text-overflow:ellipsis;background:#fff}.voiceControls button{white-space:nowrap;flex:none;min-height:35px;color:#145146}.voiceControls button.playing{background:#165343;color:#fff}.voiceRow small{margin-top:6px}
 </style></head><body>
 <header><strong><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="17" fill="#155146"/><path fill="#fffbea" d="M10 17Q10 15 12 15Q22 15 30 21V51Q23 45 12 45Q10 45 10 43Z"/><path fill="#c4f19f" d="M34 21Q42 15 52 15Q54 15 54 17V43Q54 45 52 45Q41 45 34 51Z"/><path fill="#155146" d="M42 15H48V29L45 26L42 29Z"/></svg>Lingua. <b>语伴</b></strong><small id="sync">正在同步课程…</small><div><button id="devices">设备同步</button><button id="voices">语音</button><a href="https://github.com/atabey404/LanguageLearning.Note">笔记仓库 ↗</a><button id="mobile">好友聊天</button></div></header>
 <main><aside><form id="search"><input id="query" maxlength="80" placeholder="查单词、例句…" aria-label="四语查词" required><button class="solid">查词</button></form><div class="label">我的语言</div><div id="langs"></div><div class="label">课程日历</div><div id="days"></div></aside>
@@ -49,119 +50,94 @@ function btn(p,t,fn,cl=''){return el(p,'button',t,cl,fn)}
 
 
 state.voices??={};
-const langTags={French:'fr',Japanese:'ja',Korean:'ko',Cantonese:'yue'};
+// Retire only the site's old audio cache. Study notes and device pairing are separate.
+try{window.caches?.delete('lingua-voice-035').catch(()=>{})}catch{}
+const excludedVoice=s=>/(?:^|[^a-z])e[ ._-]*speak/i.test(s);
+for(let k of keys)if(state.voices[k]==='fallback'||excludedVoice(state.voices[k]))delete state.voices[k];
+const voiceTag=v=>(v.lang||'').replaceAll('_','-').toLowerCase();
+const voiceId=v=>v.voiceURI||v.name||v.lang;
+const naturalVoice=v=>/natural|premium|enhanced|neural|wavenet|自然|增强|增強|优化音质|優化音質|高品質|고품질/i.test(v.name||'');
 function voicesFor(k){
- let code=L[k][1].toLowerCase();
- const tag=v=>(v.lang||'').replaceAll('_','-').toLowerCase();
- const score=v=>Number(tag(v)===code)*10+Number(/natural|premium|enhanced|neural/i.test(v.name))*3+Number(v.localService);
- return Array.from(syn?.getVoices?.()||[]).filter(v=>{
-  let z=tag(v);
-  if(k==='Cantonese')return /^(?:yue(?:-|$)|zh-(?:hant-)?hk(?:-|$))/.test(z)||/cantonese|粤语|粵語/i.test(v.name);
-  return z.split('-')[0]===langTags[k]
- }).sort((a,b)=>score(b)-score(a))
+ let code=L[k][1].toLowerCase(),all;
+ try{all=Array.from(syn?.getVoices?.()||[])}catch{return []}
+ return all.filter(v=>{
+  if(excludedVoice(v.name)||excludedVoice(v.voiceURI))return false;
+  let tag=voiceTag(v);
+  if(k==='Cantonese')return /^(?:yue|zh-(?:hant-)?hk)(?:-|$)/.test(tag)||/cantonese|粤语|粵語|廣東話|广东话/i.test(v.name||'');
+  return tag===code||tag.startsWith(code+'-')||tag===code.split('-')[0]
+ }).sort((a,b)=>Number(naturalVoice(b))-Number(naturalVoice(a)))
 }
+const samplesFor={
+ French:'Bonjour ! Comment ça va aujourd’hui ?',
+ Japanese:'こんにちは。今日はどんな一日でしたか？',
+ Korean:'안녕하세요. 오늘은 뭐 했어요?',
+ Cantonese:'你好呀，你食咗飯未呀？'
+};
 function voicePanel(){
  let root=$('#hits');root.replaceChildren();$('#notice').textContent='';$('#title').textContent='朗读语音';
- el(root,'p','点词听发音，点 ▶ 听整句。自动模式优先使用 Chrome 可用的语音。缺少语音或播放失败时，自动加载备用语音包。','muted');
+ el(root,'p','使用这台设备上浏览器提供的声音。自动选择时优先使用标有自然或增强音质的声音。','muted');
+ let missing=false;
  for(let k of keys){
-  let list=voicesFor(k),row=el(root,'div','','hit');el(row,'b',L[k][0]+' · '+L[k][1]);
-  let select=el(el(row,'div'),'select');select.ariaLabel=L[k][0]+'发音人';
-  for(let [id,name] of [['','自动 · '+(list[0]?.name||'备用合成')],...list.map(v=>[v.voiceURI,v.name+(v.localService?' · 本地':' · 在线')]),['fallback','备用 · eSpeak NG']]){
-   let o=el(select,'option',name);o.value=id;if(id===state.voices[k])o.selected=true
+  let list=voicesFor(k),row=el(root,'div','','hit voiceRow');
+  el(row,'b',L[k][0]+' · '+L[k][1]);
+  if(!list.length){missing=true;el(row,'small','浏览器暂未提供'+L[k][0]+'语音。','muted');continue}
+  let controls=el(row,'div','','voiceControls'),select=el(controls,'select');
+  select.setAttribute('aria-label',L[k][0]+'发音人');
+  let saved=list.find(v=>voiceId(v)===state.voices[k]);
+  let auto=el(select,'option','自动 · '+(list[0].name||list[0].lang));auto.value='';auto.selected=!saved;
+  for(let v of list){
+   let o=el(select,'option',(v.name||v.lang)+(v.localService===false?' · 在线':v.localService?' · 本地':''));
+   o.value=voiceId(v);if(v===saved)o.selected=true
   }
-  select.onchange=()=>{state.voices[k]=select.value;save()};btn(row,'▶ 试听',()=>say(L[k][5],k),'mini')
+  select.onchange=()=>{stopVoice();state.voices[k]=select.value;save()};
+  let demo=btn(controls,'▶ 试听',()=>say(samplesFor[k],k,demo),'mini');
+  demo.setAttribute('aria-label','试听'+L[k][0]);demo.title=samplesFor[k]
  }
- el(root,'p','备用语音首次下载约 12 MB，之后在设备上合成。声音偏机械，日语汉字和多音字可能读错。浏览器的在线语音可能把所选文字发给对应的语音服务。','muted');
- btn(root,'下载并检查备用语音',()=>{let info=$('#notice');info.textContent='正在加载…';loadSpeech().then(()=>info.textContent='四语备用语音已就绪，可以试听。',()=>info.textContent='下载失败，请检查网络后重试。')},'solid');
- let link=el(root,'a',' eSpeak NG · GPL-3.0 ↗','mini');link.href='https://www.npmjs.com/package/@echogarden/espeak-ng-emscripten/v/0.3.5';link.target='_blank';link.rel='noopener noreferrer';
+ if(missing){
+  el(root,'p','缺少语音时，请在设备的语音设置里添加对应语言，再重新打开浏览器。粤语请选择香港粤语。','muted');
+  btn(root,'重新检测语音',voicePanel,'mini')
+ }
+ el(root,'p','每台设备可单独选择声音。使用在线语音时，所选文字可能由浏览器的语音服务处理。','muted');
  if(!$('dialog').open)$('dialog').showModal()
 }
 $('#voices').onclick=voicePanel;
 syn?.addEventListener?.('voiceschanged',()=>{if($('dialog').open&&$('#title').textContent==='朗读语音')voicePanel()});
-let speechPromise,engine,playNo=0,ctx,source,utterance,deadline;
-async function checkedAsset(url,hash){
- // Hash cached bytes too. Only executable assets pinned by this version may load.
- const opts={credentials:'omit',referrerPolicy:'no-referrer'};
- let cacheStore;try{cacheStore=await caches.open('lingua-voice-035')}catch{}
- const hashOK=async buf=>btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-384',buf))))===hash;
- let old;try{old=await cacheStore?.match(url)}catch{}
- if(old){let b=await old.arrayBuffer();if(await hashOK(b))return b}
- let r=await fetch(url,{...opts,signal:AbortSignal.timeout(85000),integrity:'sha384-'+hash});
- if(!r.ok)throw Error('Speech download failure');
- let buf=await r.arrayBuffer();if(!await hashOK(buf))throw Error('Speech package integrity');
- try{await cacheStore?.put(url,new Response(buf))}catch{}
- return buf
-}
-async function speechFiles(){
- // Browser decompression avoids downloading 25 MB of expanded dictionaries.
- const pkg='@echogarden/espeak-ng-emscripten',s1='JLvmAPor6i3wVrPC+HNHp/qniDdTj0DeVjHR47cLHSAlJoD8vwISNhstgYuNlKaO',s2='9+B4o8Ud2EfWWzyuvmsajiHHZvGDFq8muHdb2rr9Gi3cLCSOezoHMIpD7zEXc8cm';
- try{
-  const packed=await checkedAsset('https://registry.npmjs.org/'+pkg+'/-/espeak-ng-emscripten-0.3.5.tgz','iwWnkLgTNRaWuNx3dPBQOt3fOBY5LB21F5bbGB8ZTz17BzbplXAamQW6NvsrefgH');
-  const tar=new Uint8Array(await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  let read=(i,n)=>new TextDecoder().decode(tar.subarray(i,i+n)).split('\0')[0],js,data;
-  for(let i=0;i+512<=tar.length&&tar[i];){let key=read(i,100),size=parseInt(read(i+124,12),8);i+=512;
-   if(key==='package/espeak-ng.js')js=tar.slice(i,i+size).buffer;
-   if(key==='package/espeak-ng.data')data=tar.slice(i,i+size).buffer;
-   i+=Math.ceil(size/512)*512}
-  if(js&&data)return [js,data]
- }catch{}
- const base='https://cdn.jsdelivr.net/npm/'+pkg+'@0.3.5/espeak-ng.';
- return Promise.all([checkedAsset(base+'js',s1),checkedAsset(base+'data',s2)])
-}
-function loadSpeech(){
- if(!speechPromise)speechPromise=(async()=>{
-  let [js,data]=await speechFiles(),url=URL.createObjectURL(new Blob([js],{type:'text/javascript'}));
-  try{const init=(await import(url)).default,m=await init({getPreloadedPackage:()=>data});engine=new m.eSpeakNGWorker();return engine}finally{URL.revokeObjectURL(url)}
- })().catch(e=>{speechPromise=null;throw e});
- return speechPromise
-}
-const kana={睡眠不足:'すいみんぶそく',起:'お',続:'つづ',思:'おも',仕事:'しごと',元気:'げんき',美咲:'みさき',日本語:'にほんご',最近:'さいきん',勉強:'べんきょう',無理:'むり',体:'からだ',壊:'こわ',心:'こころ',今日:'きょう',何:'なに',早:'はや',寝:'ね',聞:'き',前:'まえ',時:'じ',言:'い',食:'た',行:'い',天気:'てんき',私:'わたし',朝:'あさ',危険:'きけん',名前:'なまえ',映画:'えいが',音楽:'おんがく',事故:'じこ',気:'き',控:'ひか',好:'す',大事:'だいじ',友達:'ともだち',話:'はな',犬:'いぬ',来:'き',行動:'こうどう',明日:'あした',今度:'こんど',予測:'よそく',猫:'ねこ',見:'み',日:'ひ',毎日:'まいにち'};
-function fallbackText(t,k){
- if(k!=='Japanese')return t;
- return t.replace(/こんにちは/g,'こんにちわ').replace(/こんばんは/g,'こんばんわ').replace(/[一-鿿々]+/g,part=>{
- let y='';while(part){let n=part.length;for(;n>0;n--){let x=part.slice(0,n),v=kana[x]||rubyLookup.get(x);if(v){y+=v;break}}if(!n){y+=part[0];n=1}part=part.slice(n)}return y})
-}
-function samples(w,t,k,rate){
- if(w.set_voice(langTags[k])!==0)throw Error('Voice unavailable');
- w.set_rate(Math.round(152*rate));const parts=[];let length=0;
- w.synthesize(fallbackText(t.slice(0,700),k),data=>{if(data.length){parts.push(data);length+=data.length}return 0});
- if(!length)throw Error('No audio');
- let pcm=new Float32Array(length),i=0;for(let chunk of parts)for(let sample of chunk)pcm[i++]=sample/32768;
- return {pcm,rate:w.get_samplerate()}
-}
+let playNo=0,utterance,deadline;
 function stopVoice(){
- playNo++;clearTimeout(deadline);source?.stop?.();source=null;utterance=null;
+ playNo++;clearTimeout(deadline);utterance=null;
  try{syn?.cancel()}catch{}
- voiceEl?.classList.remove('playing')
+ voiceEl?.classList.remove('playing');voiceEl=null
 }
-async function say(t,k=lang,e){
+async function say(t,k=lang,e,onUnavailable){
  t=t.trim().replace(/^[～〜~]+/,'');if(!t)return;last=[t,k];stopVoice();
- let n=playNo,rate=Number($('#rate').value)||1,finished=false,usingBackup=false;
- const finish=()=>{if(n===playNo){finished=true;clearTimeout(deadline);e?.classList.remove('playing');source=null;utterance=null}};
- voiceEl=e;e?.classList.add('playing');
- try{ctx??=new (window.AudioContext||window.webkitAudioContext)();ctx.resume().catch(()=>{})}catch{}
- async function fallback(){
-  if(usingBackup||finished||n!==playNo)return;usingBackup=true;clearTimeout(deadline);
-  try{
-   if(!ctx)throw Error();if(!engine)note('正在加载备用语音包（约 12 MB），完成后自动朗读…');
-   let w=await loadSpeech();if(n!==playNo)return;
-   let s=samples(w,t,k,rate),buffer=ctx.createBuffer(1,s.pcm.length,s.rate);buffer.copyToChannel(s.pcm,0);
-   if(ctx.state!=='running'){finish();return note('语音已就绪，再点一次播放。')}
-   source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);source.onended=finish;source.start();
-   if($('#toast').textContent.includes('备用语音包'))$('#toast').textContent=''
-  }catch{if(n===playNo){finish();note('播放未成功。请在语音设置中重新下载备用语音或选择其他发音人。')}}
- }
- if(state.voices[k]==='fallback'||!syn||!window.SpeechSynthesisUtterance)return fallback();
+ let n=playNo,rate=Number($('#rate').value)||1;
  let options=voicesFor(k);
- if(!options.length&&!syn.getVoices().length){await new Promise(ok=>setTimeout(ok,260));if(n!==playNo)return;options=voicesFor(k)}
- let v=options.find(x=>x.voiceURI===state.voices[k])||options[0];if(!v)return fallback();
- try{let u=utterance=new SpeechSynthesisUtterance(t);u.lang=v.lang;u.voice=v;u.rate=rate;
- u.onstart=()=>{if(n===playNo)clearTimeout(deadline)};u.onend=()=>{if(!usingBackup)finish()};
- u.onerror=()=>{if(n===playNo)fallback()};
- deadline=setTimeout(()=>{if(n===playNo&&!finished){fallback();syn.cancel()}},4500);syn.resume?.();syn.speak(u)
- }catch{return fallback()}
+ // Chrome may expose voices shortly after the first page load.
+ if(!options.length&&syn?.getVoices&&window.SpeechSynthesisUtterance){
+  await new Promise(ok=>setTimeout(ok,350));if(n!==playNo)return;options=voicesFor(k)
+ }
+ let v=options.find(x=>voiceId(x)===state.voices[k])||options[0];
+ if(!v||!syn?.speak||!window.SpeechSynthesisUtterance){
+  onUnavailable?.();note('当前浏览器缺少'+L[k][0]+'语音，请点「语音」查看。');return
+ }
+ function finish(error){
+  if(n!==playNo)return;
+  playNo++;clearTimeout(deadline);utterance=null;voiceEl=null;e?.classList.remove('playing');
+  if(error&&!['interrupted','canceled','cancelled'].includes(error)){
+   onUnavailable?.();note(L[k][0]+'播放失败，请在「语音」中试听其他声音。')
+  }
+ }
+ try{
+  let u=utterance=new SpeechSynthesisUtterance(t);u.lang=v.lang;u.voice=v;u.rate=rate;
+  voiceEl=e;e?.classList.add('playing');
+  u.onstart=()=>{if(n===playNo)clearTimeout(deadline)};
+  u.onend=()=>finish();u.onerror=event=>finish(event?.error||'unavailable');
+  deadline=setTimeout(()=>{if(n===playNo){finish('timeout');try{syn.cancel()}catch{}}},15000);
+  syn.resume?.();syn.speak(u)
+ }catch{finish('unavailable')}
 }
-syn?.getVoices();$('#repeat').onclick=()=>last?say(...last):note('先点一个词');$('#stop').onclick=stopVoice;
+try{syn?.getVoices?.()}catch{}
+$('#repeat').onclick=()=>last?say(...last):note('先点一个词');$('#stop').onclick=stopVoice;
 function audio(p,t,k=lang){
 let s=el(p,'span','','say');s.lang=L[k][1];s.tabIndex=0;s.role='button';s.title='点词朗读 · ▶ 听整句';
 wordView(s,t,k);
@@ -359,7 +335,7 @@ $('#mobile').classList.toggle('dot',keys.some(x=>state.chat[x]?.waiting));$('#mo
 for(let m of c.messages.slice(-80)){if(m.line){el(log,'div',m.line.replace(/ · \\d\\d-\\d\\d · /,' · '),m.line.startsWith('✓')?'hint finished':'hint');continue}
 let b=el(log,'div','','bubble'+(m.me?' me':m===c.messages.at(-1)&&c.waiting?' dot':''));
 if(m.me){if(m.fix&&m.fix!==m.t)diff(b,m.t,m.fix);else audio(b,m.t,k);continue}
-if(m.voice)btn(b,'▶  ıIııIIıIIıı  语音',()=>{say(m.t,k)},'sound');if(!m.voice||m.step)audio(m.voice?el(b,'div'):b,m.t,k);
+if(m.voice)btn(b,'▶  ıIııIIıIIıı  语音',()=>say(m.t,k,null,()=>{if(!m.step){m.step=1;m.edit=Date.now();save();if(lang===k)chat()}}),'sound');if(!m.voice||m.step)audio(m.voice?el(b,'div'):b,m.t,k);
 let translated=m.step===2;btn(b,translated?'收起':m.voice&&!m.step?'转文字':'译',()=>{m.step=translated?0:m.voice&&!m.step?1:2;m.edit=Date.now();save();let y=log.scrollTop;chat();log.scrollTop=y},'mini');if(translated)el(b,'small',m.z)}
 $('#status').textContent=pending.has(k)?'正在输入…':c.end?'今日已练完 · 可以继续聊':model?'本机生成 · 仅供参考':'常见语法检查 · 第 '+(c.n+1)+' 轮';$('#write button').disabled=pending.has(k);log.scrollTop=log.scrollHeight;nav();save()}
 $('#guide').onclick=()=>{let p=$('#tip');if(p.textContent){p.replaceChildren();return}p.append('可以试试　');audio(p,state.chat[lang].h||L[lang][7],lang)};$('#mobile').onclick=()=>{document.body.classList.toggle('talk');chat()};
